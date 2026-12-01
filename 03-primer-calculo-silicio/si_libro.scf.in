@@ -1,0 +1,1363 @@
+&CONTROL
+    calculation = 'scf',
+    restart_mode = 'from_scratch',
+    prefix = 'si_libro',
+    pseudo_dir = './pseudo/',
+    outdir = './tmp_libro/',
+/
+
+&SYSTEM
+    ibrav = 0,
+    nat = 2,
+    ntyp = 1,
+    ecutwfc = 30,
+    ecutrho = 300,
+    occupations = 'fixed',
+/
+
+&ELECTRONS
+    conv_thr = 1.0d-8,
+    mixing_beta = 0.7,
+/
+
+ATOMIC_SPECIES
+Si 28.085 Si_PBE_USPP.UPF
+
+ATOMIC_POSITIONS crystal
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+
+K_POINTS automatic
+6 6 6 0 0 0
+
+CELL_PARAMETERS angstrom
+0.000 2.715 2.715
+2.715 0.000 2.715
+2.715 2.715 0.000
+&CONTROL
+    calculation = 'scf',
+    restart_mode = 'from_scratch',
+    prefix = 'si_k4',
+    pseudo_dir = './pseudo/',
+    outdir = './tmp_k4/',
+/
+
+&SYSTEM
+    ibrav = 0,
+    nat = 2,
+    ntyp = 1,
+    ecutwfc = 80,
+    ecutrho = 800,
+    occupations = 'fixed',
+/
+
+&ELECTRONS
+    conv_thr = 1.0d-8,
+    mixing_beta = 0.7,
+/
+
+ATOMIC_SPECIES
+Si 28.085 Si_PBE_USPP.UPF
+
+ATOMIC_POSITIONS crystal
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+
+K_POINTS automatic
+4 4 4 0 0 0
+
+CELL_PARAMETERS angstrom
+0.000 2.715 2.715
+2.715 0.000 2.715
+2.715 2.715 0.000
+&CONTROL
+    calculation = 'scf',
+    restart_mode = 'from_scratch',
+    prefix = 'si_a${etiqueta}',
+    pseudo_dir = './pseudo/',
+    outdir = '$auxiliares',
+/
+
+&SYSTEM
+    ibrav = 0,
+    nat = 2,
+    ntyp = 1,
+    ecutwfc = 80,
+    ecutrho = 800,
+    occupations = 'fixed',
+/
+
+&ELECTRONS
+
+
+
+
+                                           118
+       conv_thr = 1.0d-10,
+       mixing_beta = 0.7,
+/
+
+ATOMIC_SPECIES
+Si 28.085 $pseudo
+
+ATOMIC_POSITIONS crystal
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+
+K_POINTS automatic
+10 10 10 0 0 0
+
+CELL_PARAMETERS angstrom
+0.00000000 $mitad $mitad
+$mitad 0.00000000 $mitad
+$mitad $mitad 0.00000000
+EOF
+
+       echo
+       echo "Calculando a = $a angstrom..."
+
+       if ! pw.x -in "$entrada" > "$salida" 2>&1; then
+           echo "Error de ejecución. Revisar: $salida"
+           tail -n 20 "$salida"
+           exit 1
+       fi
+
+       if ! grep -q 'convergence has been achieved' "$salida" ||
+          ! grep -q 'JOB DONE' "$salida"; then
+
+            echo "Error de convergencia o finalización."
+            echo "Revisar: $salida"
+            exit 1
+       fi
+
+       energia=$(awk '
+           /^[[:space:]]*![[:space:]]+total energy/ {
+               texto = $0
+               sub(/^.*=/, "", texto)
+               split(texto, partes)
+               energia = partes[1]
+           }
+
+           END {
+               if (energia == "") {
+                    print "Error: no se encontró la energía." > "/dev/stderr"
+                    exit 1
+               }
+               print energia
+           }
+       ' "$salida")
+
+       printf "%.4f %.8f %.10f\n" "$a" "$volumen" "$energia" >> "$tabla"
+
+       echo "Cálculo verificado. Energía: $energia Ry"
+
+done
+
+# Mínimo entre los puntos calculados y comprobación del intervalo.
+
+
+
+
+                                        119
+awk '
+    /^#/ { next }
+
+    {
+           n++
+           a[n] = $1
+           energia[n] = $3
+
+           if (n == 1 || $3 < minimo) {
+               minimo = $3
+               posicion = n
+           }
+    }
+
+    END {
+        printf "\nMenor energía entre los puntos calculados:\n"
+        printf "a = %.4f angstrom; E = %.10f Ry\n", \
+            a[posicion], minimo
+
+           if (posicion == 1 || posicion == n) {
+               print "El mínimo está en un extremo: ampliar el intervalo."
+           } else {
+               print "El mínimo está dentro del intervalo."
+               print "El parámetro de equilibrio se determinará mediante
+ajuste."
+        }
+    }
+' "$tabla" | tee "$carpeta/resumen.txt"
+
+(
+    cd "$carpeta"
+
+    gnuplot <<'GNUPLOT'
+set terminal pngcairo size 1800,1200 font "Sans,20"
+set output "energia_parametro_red.png"
+set title "Energia total y parametro de red del silicio"
+set xlabel "Parametro de red cubico a (angstrom)"
+set ylabel "Energia total de la celda primitiva (Ry)"
+set format y "%.5f"
+set grid
+set key off
+set border linewidth 1.5
+set lmargin 13
+set bmargin 4
+set offsets graph 0.04, graph 0.04, graph 0.10, graph 0.10
+
+plot "energia_red.dat" using 1:3 \
+    with linespoints linewidth 2 pointtype 7 pointsize 1.3 \
+    linecolor rgb "#17324D"
+
+set terminal pdfcairo enhanced color font "Sans,12" size 7in,4.8in
+set output "energia_parametro_red.pdf"
+replot
+unset output
+GNUPLOT
+)
+
+echo
+echo "Archivos generados en $carpeta:"
+echo " energia_red.dat"
+echo " resumen.txt"
+
+
+
+
+                                          120
+echo "    energia_parametro_red.png"
+echo "    energia_parametro_red.pdf"
+
+Se guarda con Ctrl+O, se confirma con Enter y se sale con Ctrl+X.
+
+Se comprueba la sintaxis y se ejecuta:
+
+bash -n optimizar_red_si.sh
+bash optimizar_red_si.sh
+
+En este barrido se utiliza un umbral electrónico más estricto, conv_thr = 1.0d-10, para reducir
+el ruido de la solución SCF al comparar geometrías próximas.
+
+Al finalizar, el menor punto calculado será una primera aproximación. Se ajustará la curva
+para obtener 𝑎0 , se comprobará su estabilidad numérica y se preparará la entrada con esa
+geometría.
+
+
+4.5.2. Resultados del barrido y localización del mínimo
+
+La ejecución del script permitió evaluar nueve valores del parámetro de red cúbico del silicio,
+comprendidos entre 5.30 y 5.70 Å, con incrementos de 0.05 Å. Para cada geometría se realizó
+un cálculo SCF manteniendo los mismos parámetros numéricos, de modo que las energías
+pudieran compararse.
+
+
+
+
+                                             121
+Figura 24. Barrido automático del parámetro de red.
+
+
+
+
+                      122
+Los resultados obtenidos fueron:
+
+              Parámetro de red 𝒂 (Å) Energía total por celda primitiva (Ry)
+                      5.30                       −15.72090066
+                      5.35                       −15.72499957
+                      5.40                       −15.72757812
+                          5.45                                  −15.72876067
+                          5.50                                  −15.72866406
+                          5.55                                  −15.72739816
+                          5.60                                  −15.72506615
+                          5.65                                  −15.72176503
+                          5.70                                  −15.71758592
+
+
+
+
+                   Figura 25. Energía total del silicio en función del parámetro de red cúbico.
+
+El punto destacado en la figura 25 corresponde al mínimo entre las geometrías calculadas; las
+líneas sirven como guía visual.
+
+La energía disminuye al aumentar el parámetro de red desde 5.30 hasta 5.45 Å. A partir de este
+último valor comienza a aumentar. Este comportamiento permite localizar una región de
+mínimo energético dentro del intervalo explorado.
+
+Entre los puntos calculados, la menor energía corresponde a:
+
+
+
+
+                                                     123
+                  𝑎𝑚í𝑛𝑖𝑚𝑜 𝑚𝑢𝑒𝑠𝑡𝑟𝑒𝑎𝑑𝑜 = 5.45 Å,         𝐸 = −15.72876067 𝑅𝑦
+
+El punto situado en 5.50 Å presenta una energía apenas 0.657 meV/átomo superior. La pequeña
+diferencia muestra que la curva es poco pronunciada alrededor del mínimo y que resulta
+necesario determinar su posición mediante un ajuste.
+
+El valor de 5.45 Å constituye una estimación inicial del parámetro de equilibrio. El mínimo
+de una curva ajustada puede encontrarse entre dos puntos del barrido y, por tanto, no tiene que
+coincidir exactamente con alguno de los valores evaluados.
+
+En esta etapa se modifica uniformemente el tamaño de la estructura, conservando su forma y sus
+posiciones atómicas fraccionarias. El parámetro a corresponde a la celda cúbica convencional,
+mientras que las energías reportadas pertenecen a la celda primitiva de dos átomos utilizada en
+el cálculo. Su volumen se obtiene mediante:
+
+
+                                                 𝑎3
+                                         𝑉𝑝𝑟𝑖𝑚 =    .
+                                                 4
+
+4.5.3. Ajuste de la curva y determinación del parámetro de equilibrio
+
+El barrido anterior permite localizar la región de menor energía. Para determinar su posición con
+mayor precisión, se ajusta la energía total en función del volumen mediante una ecuación de
+estado. Quantum ESPRESSO dispone del programa ev.x para realizar este tipo de ajuste.
+
+En el caso del silicio, el volumen de la celda primitiva se relaciona con el parámetro de red cúbico
+mediante:
+
+                                               𝑎3
+                                            𝑉=    .
+                                               4
+
+Un ajuste preliminar de Birch–Murnaghan de tercer orden, realizado con los nueve valores del
+barrido, proporciona los siguientes resultados:
+
+
+Magnitud                                          Resultado aproximado
+Parámetro de red de equilibrio, 𝑎0                        5.4708 Å
+
+Volumen de equilibrio de la celda primitiva, V0          40.9353 Å3
+
+
+
+
+                                               124
+Magnitud                                         Resultado aproximado
+
+Energía mínima ajustada, 𝐸0                          -15.7288667 Ry
+
+
+La energía mínima ajustada corresponde a una geometría intermedia entre dos puntos del barrido.
+Por ello, debe distinguirse de la energía obtenida directamente para 𝑎 = 5.45 Å.
+
+Estos valores constituyen una estimación basada en el ajuste. Antes de utilizar la estructura para
+calcular las bandas electrónicas, se realiza un cálculo SCF adicional con el parámetro de
+equilibrio estimado.
+
+Comprobación con Quantum ESPRESSO
+
+Para conservar el archivo original, se crea una copia:
+
+cd ~/si_qe
+cp si_libro.scf.in si_equilibrio.scf.in
+nano si_equilibrio.scf.in
+
+En el archivo nuevo se establecen los parámetros seleccionados durante las pruebas de
+convergencia:
+
+ecutwfc = 80,
+ecutrho = 800,
+
+En &ELECTRONS:
+
+conv_thr = 1.0d-10,
+
+Se utiliza la malla:
+
+K_POINTS automatic
+10 10 10 0 0 0
+
+Los vectores de la celda primitiva contienen componentes iguales a 𝑎0 /2:
+
+                                      𝑎0
+                                         ≈ 2.735411 Å
+                                      2
+
+Por tanto, el bloque correspondiente queda:
+
+CELL_PARAMETERS angstrom
+0.000000 2.735411 2.735411
+2.735411 0.000000 2.735411
+2.735411 2.735411 0.000000
+
+Se conservan las posiciones fraccionarias:
+
+
+
+                                              125
+ATOMIC_POSITIONS crystal
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+
+Finalmente, se ejecuta:
+pw.x -in si_equilibrio.scf.in > si_equilibrio.scf.out
+
+Y se revisa la salida:
+
+grep -E 'total energy|convergence has been achieved|JOB DONE'
+si_equilibrio.scf.out
+
+
+4.5.4. Comprobación de la estructura de equilibrio estimada
+
+El cálculo SCF realizado con el parámetro de red estimado, 𝑎0 = 5.4708 Å, alcanzó la
+convergencia electrónica en nueve iteraciones. La energía total final fue:
+
+                                    𝐸𝑆𝐶𝐹 = −15.72886940 𝑅𝑦
+
+
+
+
+                          Figura 26. Cálculo SCF en la celda de equilibrio estimada.
+
+La energía obtenida es inferior a la correspondiente al mínimo muestreado en el barrido,
+situado en 𝑎0 = 5.45 Å. Además, se encuentra próxima al mínimo predicho por el ajuste:
+
+                                   Resultado              Energía total (Ry)
+                 Mínimo del barrido, 𝑎𝑚𝑢𝑒𝑠𝑡𝑟𝑒𝑎𝑑𝑜 = 5.45 Å     −15.72876067
+                 Mínimo estimado mediante ajuste           ≈ −15.7288667
+                 SCF con 𝑎 = 5.4708 Å                         −15.72886940
+
+La diferencia entre la energía calculada y la predicha por el ajuste es de aproximadamente
+0.018 𝑚𝑒𝑉/á𝑡𝑜𝑚𝑜. Esta concordancia respalda el uso del parámetro obtenido como estimación
+del equilibrio dentro del modelo y de los parámetros numéricos empleados.
+
+
+
+
+                                                   126
+La convergencia electrónica confirma que se obtuvo una solución autoconsistente para esta
+geometría. La localización del equilibrio estructural procede del barrido y del ajuste de energía
+frente al volumen; el cálculo SCF adicional comprueba su energía.
+
+
+4.6. Estructura de bandas electrónicas y brecha de energía
+La estructura de bandas describe las energías permitidas para los electrones en función del vector
+de onda 𝑘. Su cálculo permite identificar el máximo de la banda de valencia y el mínimo de la
+banda de conducción.
+
+La brecha de energía se define como:
+
+                                       𝐸𝑔 = 𝐸𝐶𝐵𝑀 − 𝐸𝑉𝐵𝑀
+
+
+donde 𝐸𝐶𝐵𝑀 es la energía mínima de conducción y 𝐸𝑉𝐵𝑀 es la energía máxima de valencia.
+
+La clasificación depende de la posición de ambos extremos:
+
+       Tipo de
+                                           Posición de los extremos
+       brecha
+                 El máximo de valencia y el mínimo de conducción se encuentran en el mismo
+Directa
+                 vector 𝑘
+Indirecta        Ambos extremos se encuentran en vectores 𝑘 diferentes.
+
+
+4.6.1. Preparación del archivo de bandas
+
+El cálculo utiliza la densidad electrónica obtenida en el SCF de la estructura de equilibrio. Se
+conservan la geometría, el pseudopotencial, las energías de corte y los valores de prefix y
+outdir.
+
+
+Se crea una copia del archivo anterior:
+
+cd ~/si_qe
+cp si_equilibrio.scf.in si_bandas.in
+nano si_bandas.in
+
+En &CONTROL, se sustituye:
+
+calculation = 'scf',
+
+por:
+
+
+
+                                              127
+calculation = 'bands',
+
+En &SYSTEM, se añade:
+
+nbnd = 12,
+
+Este parámetro permite calcular estados desocupados, necesarios para representar las bandas de
+conducción.
+
+En &ELECTRONS, se añade:
+
+diago_full_acc = .true.,
+
+Esta opción solicita mayor precisión para los estados desocupados. El cálculo bands y los
+parámetros indicados se describen en la documentación de pw.x.
+
+Se conserva la celda utilizada en el último SCF:
+
+CELL_PARAMETERS angstrom
+0.000000 2.735411 2.735411
+2.735411 0.000000 2.735411
+2.735411 2.735411 0.000000
+
+
+
+4.6.2. Recorrido del espacio recíproco
+
+El cálculo de bandas requiere seleccionar un recorrido en el espacio recíproco del cristal. A
+diferencia de la malla uniforme utilizada en el cálculo SCF, este recorrido permite examinar
+cómo cambian las energías electrónicas a lo largo de direcciones específicas.
+
+El espacio recíproco se construye a partir de los vectores de la celda cristalina. Sus vectores
+fundamentales, 𝐛𝟏, 𝐛𝟐, 𝐛𝟑, cumplen la relación:
+
+
+                                       𝑎𝑖 ∙ 𝑏𝑗 = 2𝜋𝛿𝑖𝑗
+
+
+Un punto de este espacio se representa mediante el vector de onda:
+
+
+
+                                𝒌 = 𝒖𝒃𝟏 + 𝒗𝒃𝟐 + 𝒘𝒃𝟑,
+
+Las coordenadas (𝑢, 𝑣, 𝑤) indican las componentes del vector de onda en esta base; no
+corresponden a posiciones atómicas.
+
+
+                                               128
+La zona de Brillouin y los puntos de alta simetría
+
+La primera zona de Brillouin comprende los puntos del espacio recíproco más próximos al
+origen que a cualquier otro punto de la red recíproca. Para la red de Bravais FCC del silicio,
+esta región tiene forma de octaedro truncado, con caras cuadradas y hexagonales.
+
+En ella se identifican puntos especiales mediante etiquetas convencionales:
+
+
+            Punto             Ubicación en la primera zona de Brillouin
+                   Centro de la zona, donde 𝑘 = 0.
+
+              X     Centro de una cara cuadrada.
+
+              L     Centro de una cara hexagonal.
+
+              W     Vértice donde coinciden una cara cuadrada y dos hexagonales.
+
+              K     Punto medio de una arista compartida por dos caras hexagonales.
+
+
+Se denominan puntos de alta simetría porque determinadas operaciones de simetría dejan sus
+vectores de onda equivalentes a sí mismos, considerando la periodicidad de la red recíproca. Sus
+etiquetas proceden de convenciones cristalográficas; sus coordenadas dependen de la elección y
+orientación de los vectores de la celda.
+
+Definición del recorrido
+
+Para la celda primitiva utilizada en este ejemplo, se selecciona:
+
+                                  L → →X→W→K→ 
+
+Este recorrido comienza en L, pasa por el centro , continúa hacia X, recorre los tramos X − W
+y W − 𝐾, y regresa a . No representa una trayectoria física del electrón: establece los valores
+de 𝑘 para los cuales se calcularán las energías.
+
+En el archivo si_bandas.in, se elimina el bloque:
+
+K_POINTS automatic
+10 10 10 0 0 0
+
+
+
+
+                                               129
+Y se sustituye por:
+
+K_POINTS crystal_b
+6
+0.500000      0.500000      0.500000   60   ! L
+0.000000      0.000000      0.000000   80   ! Gamma
+0.500000      0.000000      0.500000   40   ! X
+0.500000      0.250000      0.750000   40   ! W
+0.375000      0.375000      0.750000   60   ! K
+0.000000      0.000000      0.000000    1   ! Gamma
+
+La opción crystal_b indica que las coordenadas se expresan respecto de los vectores de la red
+recíproca y que se generarán puntos intermedios entre los extremos especificados. El número 6
+corresponde a las seis entradas que definen el recorrido, no al número total de puntos
+calculados.
+
+La última columna establece el muestreo del tramo que comienza en cada entrada:
+
+
+Tramo Número indicado
+ L →                       60
+  →X                       80
+X→W                         40
+W→K                         40
+K→                         60
+
+
+El valor 1 de la última entrada señala el extremo final; no define un tramo adicional. Los
+comentarios introducidos mediante ! identifican los puntos y facilitan la lectura del archivo.
+
+Interpretación del recorrido en la gráfica
+
+La secuencia seleccionada indica que el cálculo comienza en L, avanza hasta el centro , continúa
+hacia X, recorre los tramos X-W y W-K y finalmente regresa a .
+
+No representa el desplazamiento físico de un electrón entre esos puntos. Es un procedimiento
+de muestreo: se calculan las energías permitidas para diferentes valores de 𝑘
+
+En la gráfica resultante:
+
+   •    El eje vertical representa la energía electrónica.
+
+
+
+
+                                                130
+   •   El eje horizontal representa la distancia acumulada a lo largo del recorrido en el espacio
+       recíproco.
+   •   Cada curva corresponde a una banda En (𝐤).
+   •   Las etiquetas L ,  , X, W, K señalan los cambios de tramo.
+
+La aparición de  dos veces permite observar cómo las bandas llegan al mismo punto desde
+direcciones diferentes. Las energías en ambos puntos  deben coincidir dentro de la precisión
+numérica.
+
+Relación con la brecha de energía
+
+El recorrido permite comparar la posición del máximo de valencia con la del mínimo de
+conducción. El mínimo puede encontrarse entre dos puntos etiquetados, por lo que también se
+calculan puntos intermedios.
+
+Si ambos extremos aparecen en el mismo 𝑘 la brecha es directa; si aparecen en valores diferentes,
+es indirecta. Sin embargo, un recorrido de alta simetría no examina todo el volumen de la zona
+de Brillouin: la determinación precisa de la brecha requiere comprobar que no existan extremos
+más favorables fuera de las líneas estudiadas.
+
+
+4.6.3. Automatización del cálculo y representación de las bandas
+
+El cálculo de bandas comprende varias tareas: preparar el archivo de entrada, ejecutar pw.x,
+realizar el posprocesamiento con bands.x y representar las energías obtenidas. Estas operaciones
+pueden integrarse en un script de Bash para facilitar su ejecución y reducir errores de
+transcripción.
+
+El script bandas_automaticas_si.sh, incluido en el Anexo A, utiliza como punto de partida
+los archivos del cálculo SCF de la estructura de equilibrio:
+
+si_equilibrio.scf.in
+si_equilibrio.scf.out
+
+También requiere conservar el directorio de datos identificado mediante prefix y outdir. El
+archivo de salida del SCF contiene el registro del cálculo, pero no sustituye la densidad
+electrónica almacenada en ese directorio.
+
+La automatización realiza las siguientes operaciones:
+
+
+                                                 131
+   1. Comprueba la disponibilidad de los programas y de los archivos necesarios.
+   2. Prepara una copia de la entrada con calculation = 'bands', doce bandas y el recorrido
+       definido en el apartado anterior.
+   3. Ejecuta pw.x y verifica su finalización.
+   4. Ejecuta el posprocesamiento con bands.x.
+   5. Identifica los extremos de valencia y conducción entre los puntos calculados.
+   6. Genera las gráficas y un resumen de la brecha energética.
+
+Este procedimiento está preparado para la celda primitiva de silicio del ejemplo, con dos átomos,
+ocho electrones y sin polarización de espín. Su aplicación a otro material requiere revisar estas
+condiciones.
+
+
+4.6.4. Preparación y ejecución del script
+
+La representación gráfica utiliza Python con las bibliotecas NumPy y Matplotlib. Su
+disponibilidad se comprueba mediante:
+
+python3 -c "import numpy, matplotlib"
+
+
+Si alguna biblioteca no está instalada, en el entorno Ubuntu utilizado se ejecuta:
+
+sudo apt install python3-numpy python3-matplotlib
+
+
+Desde la carpeta de trabajo se crea el archivo:
+
+cd ~/si_qe
+
+
+nano bandas_automaticas_si.sh
+
+
+Se incorpora el código presentado en el Anexo A y se guarda el archivo. Antes de ejecutarlo, se
+comprueba su sintaxis:
+
+bash -n bandas_automaticas_si.sh
+
+
+Si no se muestran mensajes de error, se inicia el procedimiento:
+
+
+bash bandas_automaticas_si.sh
+
+
+
+
+                                              132
+El script crea una carpeta con un nombre semejante a:
+
+bandas_si_XXXXXX
+
+
+Los caracteres finales se generan automáticamente para separar los resultados de cada ejecución.
+Durante el proceso se muestran mensajes que indican el avance del cálculo y del
+posprocesamiento.
+
+
+
+
+                          Figura 27. Cálculo automatizado de bandas electrónicas.
+
+
+
+
+                                                  133
+4.6.5. Archivos generados y referencia de energía
+
+Al finalizar se obtienen los siguientes archivos principales:
+
+
+                  Archivo                                    Contenido
+                si_bandas.in                Entrada utilizada para calcular las bandas.
+                si_bandas.out                     Registro de ejecución de pw.x.
+              si_bandas_pp.out             Registro del posprocesamiento con bands.x.
+                si_bandas.dat          Coordenadas y energías electrónicas calculadas.
+             si_bandas.dat.gnu         Datos organizados para representación gráfica.
+          bandas_silicio.png y .pdf                  Vista general de las bandas.
+          brecha_silicio.png y .pdf        Ampliación de la región próxima a la brecha.
+            resumen_brecha.txt        Valores y posiciones de los extremos encontrados.
+
+
+En ambas figuras se toma como referencia el máximo de valencia:
+
+                                    𝐸𝑟𝑒𝑓𝑒𝑟𝑖𝑑𝑎 = 𝐸 (𝐤) − 𝐸𝑉𝐵𝑀
+
+
+De esta manera, el máximo de valencia se sitúa en 0 𝑒𝑉. Este desplazamiento facilita la lectura
+y no modifica la brecha, pues conserva las diferencias de energía.
+
+
+4.6.6. Determinación de la brecha en el recorrido calculado
+
+Para la celda considerada, los ocho electrones ocupan cuatro bandas, con dos electrones por
+banda. El análisis identifica el máximo de la cuarta banda y el mínimo de la quinta:
+
+                           𝐸𝑉𝐵𝑀 = max 𝐸4 (𝑘),           𝐸𝐶𝐵𝑀 = min 𝐸5 (𝑘)
+                                       𝑘                          𝑘
+
+
+La diferencia entre ambos extremos proporciona la brecha fundamental muestreada:
+
+                                           𝐸𝑔 = 𝐸𝐶𝐵𝑀 − 𝐸𝑉𝐵𝑀
+
+
+También se calcula la menor separación entre valencia y conducción en un mismo punto:
+
+\
+                                 𝐸𝑔𝑑𝑖𝑟𝑒𝑐𝑡𝑎 = min [𝐸5 (𝑘) − 𝐸4 (𝑘)]
+                                                 𝑘
+
+
+
+                                                     134
+Si la brecha fundamental es menor que la menor brecha directa por una diferencia superior a la
+tolerancia empleada, el resultado indica una brecha indirecta en el recorrido estudiado. El script
+utiliza una tolerancia de 1 meV como criterio inicial de comparación; esta tolerancia no
+representa una incertidumbre demostrada del cálculo.
+
+Los resultados corresponden a los puntos del recorrido seleccionado. Su precisión requiere
+refinar el muestreo alrededor de los extremos y comprobar, cuando corresponda, otras regiones
+de la zona de Brillouin. Además, la brecha obtenida es la brecha de Kohn–Sham del modelo
+empleado y debe distinguirse de la brecha experimental.
+
+
+4.6.7. Análisis de la estructura de bandas del silicio
+
+El cálculo de bandas de la estructura de equilibrio estimada finalizó correctamente. Se
+evaluaron doce bandas electrónicas en 281 puntos del recorrido:
+
+                                   L → →X→W→K→ 
+
+Los resultados sitúan el máximo de valencia en  y el mínimo de conducción entre  y X. La
+diferencia entre sus energías proporciona:
+
+
+                  Eg = ECBM − EVBM = 6.665 − 6.018 = 0.647 eV
+
+
+
+
+                             Figura 28. Bandas electrónicas del silicio con PBE.
+
+
+
+                                                   135
+La figura 28 muestra las bandas de valencia en azul y las de conducción en naranja. La línea
+horizontal discontinua indica la referencia de energía, situada en el máximo de valencia,
+EVBM = 0 𝑒𝑉.
+
+El máximo de valencia se encuentra en , mientras que el mínimo de conducción aparece en
+una posición intermedia del tramo  → X. Como ambos extremos corresponden a vectores de
+onda diferentes, el cálculo identifica una brecha indirecta de 0.647 eV en el recorrido
+estudiado.
+
+
+Este resultado se obtuvo mediante el funcional PBE, perteneciente a la aproximación del
+gradiente generalizado, y el pseudopotencial Si_PBE_USPP.UPF. Se utilizó la geometría de
+equilibrio determinada previamente con PBE, energías de corte de 80 Ry para las funciones de
+onda y 800 Ry para la densidad de carga, y una malla SCF de 10 × 10 × 10 puntos k.
+Posteriormente, los autovalores se evaluaron sobre el recorrido de alta simetría seleccionado. Por
+tanto, la brecha corresponde a estas condiciones de cálculo y al conjunto de puntos muestreados.
+
+El valor obtenido permite reconocer el carácter semiconductor e indirecto del silicio. Sin
+embargo, su magnitud depende de la aproximación utilizada para describir el intercambio y la
+correlación electrónicos. Los funcionales semilocales, como PBE, suelen subestimar las brechas
+de muchos semiconductores; aumentar la densidad del recorrido puede mejorar la localización
+de los extremos, pero no elimina esta limitación del funcional.
+
+Una alternativa para mejorar la descripción electrónica consiste en utilizar funcionales híbridos,
+que incorporan una fracción de intercambio exacto de tipo Hartree–Fock junto con
+contribuciones de un funcional de densidad. Entre las opciones empleadas en estudios de
+semiconductores se encuentran:
+
+
+Funcional Características principales
+             Combina un 25 % de intercambio exacto con intercambio y correlación PBE. El
+PBE0
+             intercambio exacto actúa a todas las distancias.
+             Introduce una separación entre corto y largo alcance y limita el intercambio exacto
+HSE03
+             al corto alcance.
+             Variante de HSE con un parámetro de apantallamiento revisado; es una opción
+HSE06
+             ampliamente utilizada para estudiar estructuras electrónicas de semiconductores.
+
+
+
+
+                                               136
+El tratamiento apantallado de HSE facilita los cálculos en sólidos periódicos y ha mostrado
+mejoras en la descripción de brechas de diversos semiconductores. No obstante, su utilización
+no garantiza una coincidencia exacta con el experimento y requiere sus propias comprobaciones
+de convergencia.
+
+En Quantum ESPRESSO, estos funcionales se especifican mediante input_dft y los parámetros
+correspondientes del archivo de entrada. No es necesario descargar un archivo del funcional
+híbrido para realizar los ejemplos siguientes. Los archivos que se obtienen de bibliotecas
+externas son los pseudopotenciales, disponibles en colecciones como SSSP, PseudoDojo y
+PSlibrary. Su elección debe considerar la compatibilidad con el método y las pruebas de
+precisión necesarias. Para cálculos HSE y PBE0 pueden utilizarse pseudopotenciales generados
+con PBE, como se contempla en los ejemplos de intercambio exacto del programa.
+
+A continuación, se estudiará la brecha del silicio mediante HSE, conservando inicialmente la
+geometría obtenida con PBE. Primero se comprobará la estabilidad del resultado frente al
+muestreo electrónico y al muestreo del intercambio exacto. Esta comparación permitirá distinguir
+los cambios producidos por la precisión numérica de aquellos asociados con una descripción
+diferente del intercambio y la correlación.
+
+
+
+
+                                              137
+Bibliografía
+
+[1] Martin, R. M. (2004). Electronic Structure: Basic Theory and Practical Methods. Cambridge
+University Press. https://doi.org/10.1017/CBO9780511805769
+
+[2] Kittel, C. (2005). Introduction to Solid State Physics (8.ª ed.). Wiley.
+
+[3] Hohenberg, P., y Kohn, W. (1964). Inhomogeneous electron gas. Physical Review, 136(3B),
+B864–B871. https://doi.org/10.1103/PhysRev.136.B864
+
+[4] Kohn, W., y Sham, L. J. (1965). Self-consistent equations including exchange and correlation
+effects. Physical Review, 140(4A), A1133–A1138. https://doi.org/10.1103/PhysRev.140.A1133
+
+[5] Quantum ESPRESSO Foundation. (s. f.). Input file description: pw.x / PWscf / Quantum
+ESPRESSO, versión 7.5. Recuperado el 17 de noviembre de 2026, de https://www.quantum-
+espresso.org/Doc/INPUT_PW.html
+
+[6] Giannozzi, P., et al. (2009). QUANTUM ESPRESSO: A modular and open-source software
+project for quantum simulations of materials. Journal of Physics: Condensed Matter, 21(39),
+395502. https://doi.org/10.1088/0953-8984/21/39/395502
+
+[7] Giannozzi, P., et al. (2017). Advanced capabilities for materials modelling with Quantum
+ESPRESSO.        Journal      of     Physics:     Condensed        Matter,     29(46),   465901.
+https://doi.org/10.1088/1361-648X/aa8f79
+
+[8] Yuan, Z., et al. (2024). Discovery of the Zintl-phosphide BaCd₂P₂ as a long carrier lifetime
+and stable solar absorber. Joule, 8(5), 1412–1429. https://doi.org/10.1016/j.joule.2024.02.017
+
+[9] Perdew, J. P., y Levy, M. (1983). Physical content of the exact Kohn–Sham orbital energies:
+Band gaps and derivative discontinuities. Physical Review Letters, 51(20), 1884–1887.
+https://doi.org/10.1103/PhysRevLett.51.1884
+
+[10] Lejaeghere, K., et al. (2016). Reproducibility in density functional theory calculations of
+solids. Science, 351(6280), aad3000. https://doi.org/10.1126/science.aad3000
+
+
+
+                                                138
+[11] Burgelman, M., Nollet, P., y Degrave, S. (2000). Modelling polycrystalline semiconductor
+solar cells. Thin Solid Films, 361–362, 527–532. https://doi.org/10.1016/S0040-6090(99)00825-
+1
+
+[12] National Institute of Standards and Technology. (s. f.). Fundamental physical constants:
+Complete listing, ajuste CODATA 2022. Recuperado el 17 de noviembre de 2026, de
+https://physics.nist.gov/cuu/Constants/Table/allascii.txt
+
+[13] Born, M., y Oppenheimer, R. (1927). Zur Quantentheorie der Molekeln. Annalen der
+Physik, 389(20), 457–484. https://doi.org/10.1002/andp.19273892002
+
+[14] Levy, M. (1979). Universal variational functionals of electron densities, first-order density
+matrices, and natural spin-orbitals and solution of the v-representability problem. Proceedings
+of        the       National           Academy         of         Sciences,       76(12),     6062–6065.
+https://doi.org/10.1073/pnas.76.12.6062
+
+[15] Lieb, E. H. (1983). Density functionals for Coulomb systems. International Journal of
+Quantum Chemistry, 24(3), 243–277. https://doi.org/10.1002/qua.560240302
+
+[16] Perdew, J. P., Burke, K., y Ernzerhof, M. (1996). Generalized gradient approximation made
+simple.             Physical             Review             Letters,          77(18),         3865–3868.
+https://doi.org/10.1103/PhysRevLett.77.3865
+
+[17] Perdew, J. P., Ruzsinszky, A., Csonka, G. I., Vydrov, O. A., Scuseria, G. E., Constantin, L.
+A., Zhou, X., y Burke, K. (2008). Restoring the density-gradient expansion for exchange in solids
+and         surfaces.            Physical         Review           Letters,        100(13),        136406.
+https://doi.org/10.1103/PhysRevLett.100.136406
+
+[18] Sun, J., Ruzsinszky, A., y Perdew, J. P. (2015). Strongly constrained and appropriately
+normed      semilocal        density   functional.     Physical     Review    Letters,   115(3),   036402.
+https://doi.org/10.1103/PhysRevLett.115.036402
+
+[19] Heyd, J., Scuseria, G. E., y Ernzerhof, M. (2003). Hybrid functionals based on a screened
+Coulomb         potential.     The     Journal    of    Chemical       Physics,    118(18),    8207–8215.
+https://doi.org/10.1063/1.1564060
+
+
+
+
+                                                       139
+[20] Lehtola, S., Steigemann, C., Oliveira, M. J. T., y Marques, M. A. L. (2018). Recent
+developments in libxc—A comprehensive library of functionals for density functional theory.
+SoftwareX, 7, 1–5. https://doi.org/10.1016/j.softx.2017.11.002
+
+[21] Libxc developers. (s. f.). Functionals: Catálogo de Libxc 7.1.0. Recuperado el 17 de
+noviembre de 2026, de https://libxc.gitlab.io/functionals/
+
+[22] Quantum ESPRESSO Foundation. (s. f.). User’s guide: Sección 2.6, Libxc library.
+Recuperado      el    17     de        noviembre   de    2026,      de      https://www.quantum-
+espresso.org/Doc/user_guide/node13.html
+
+[23] Lehtola, S., y Marques, M. A. L. (2023). Reproducibility of density functional
+approximations: How new functionals should be reported. The Journal of Chemical Physics,
+159(11), 114116. https://doi.org/10.1063/5.0167763
+
+[24] Runge, E., y Gross, E. K. U. (1984). Density-functional theory for time-dependent systems.
+Physical Review Letters, 52(12), 997–1000. https://doi.org/10.1103/PhysRevLett.52.997
+
+[25] International Union of Crystallography. (s. f.). Crystal. En Online Dictionary of
+Crystallography. Recuperado el 17 de noviembre de 2026, de https://dictionary.iucr.org/Crystal
+
+[26] Cline, J., Mendenhall, M., Black, D., Henins, A., y Prothero, J. (2024). Certification of
+Standard Reference Material 640g: Line Position and Line Shape Standard for Powder
+Diffraction      (Silicon     Powder).          NIST     Special         Publication       260-245.
+https://doi.org/10.6028/NIST.SP.260-245
+
+[27] Vanderbilt, D. (1990). Soft self-consistent pseudopotentials in a generalized eigenvalue
+formalism. Physical Review B, 41(11), 7892–7895. https://doi.org/10.1103/PhysRevB.41.7892
+
+[28] Monkhorst, H. J., y Pack, J. D. (1976). Special points for Brillouin-zone integrations.
+Physical Review B, 13(12), 5188–5192. https://doi.org/10.1103/PhysRevB.13.5188
+
+[29] Williams, T., Kelley, C., y colaboradores. (s. f.). Gnuplot 6.0: An Interactive Plotting
+Program.       Recuperado         el       17      de        noviembre      de         2026,    de
+https://gnuplot.info/docs_6.0/Gnuplot_6.pdf
+
+
+
+
+                                                140
+[30] Free Software Foundation. (s. f.). GNU Bash Reference Manual. Recuperado el 17 de
+noviembre de 2026, de https://www.gnu.org/software/bash/manual/
+
+[31] Free Software Foundation. (s. f.). GAWK: Effective AWK Programming. Recuperado el 17
+de noviembre de 2026, de https://www.gnu.org/software/gawk/manual/
+
+[32] Kokalj, A. (1999). XCrySDen—A new program for displaying crystalline structures and
+electron densities. Journal of Molecular Graphics and Modelling, 17(3–4), 176–179.
+https://doi.org/10.1016/S1093-3263(99)00028-5
+
+
+
+
+                                          141
+Anexo A
+Script para automatizar el cálculo y la representación de las bandas
+electrónicas del silicio
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Ejecutar desde la carpeta que contiene el SCF de equilibrio.
+SCF_IN="si_equilibrio.scf.in"
+SCF_OUT="si_equilibrio.scf.out"
+
+for programa in pw.x bands.x python3; do
+     command -v "$programa" >/dev/null || {
+         echo "No se encontró: $programa"
+         exit 1
+     }
+done
+
+python3 -c "import numpy, matplotlib" || {
+    echo "Se requieren numpy y matplotlib."
+    exit 1
+}
+
+[[ -f "$SCF_IN" && -f "$SCF_OUT" ]] || {
+    echo "Faltan los archivos del SCF de equilibrio."
+    exit 1
+}
+
+grep -q 'JOB DONE' "$SCF_OUT" || {
+    echo "El SCF anterior no muestra JOB DONE."
+    exit 1
+}
+
+grep -q 'convergence has been achieved' "$SCF_OUT" || {
+    echo "No se encontró la convergencia electrónica del SCF."
+    exit 1
+}
+
+RESULTADOS=$(mktemp -d bandas_si_XXXXXX)
+export RESULTADOS SCF_IN SCF_OUT
+
+echo "Carpeta de resultados: $RESULTADOS"
+
+# Preparar entradas.
+python3 - <<'PY'
+import os
+import re
+from pathlib import Path
+
+carpeta = Path(os.environ["RESULTADOS"])
+entrada = Path(os.environ["SCF_IN"]).read_text()
+salida = Path(os.environ["SCF_OUT"]).read_text()
+
+def detener(mensaje):
+    raise SystemExit(mensaje)
+
+
+
+
+                                     142
+def texto_clave(nombre):
+    patron = rf"\b{nombre}\s*=\s*['\"]([^'\"]+)['\"]"
+    coincidencia = re.search(patron, entrada, re.I)
+    if not coincidencia:
+        detener(f"No se encontró {nombre} explícito en el SCF.")
+    return coincidencia.group(1)
+
+electrones = re.search(
+    r"number of electrons\s*=\s*([\d.]+)", salida, re.I
+)
+if not electrones or abs(float(electrones.group(1)) - 8) > 1e-6:
+    detener("Este script requiere el ejemplo de silicio con 8 electrones.")
+
+if re.search(r"\bnspin\s*=\s*[23]", entrada, re.I):
+    detener("El script requiere un cálculo sin polarización de espín.")
+
+if re.search(r"\b(noncolin|lspinorb)\s*=\s*\.true\.", entrada, re.I):
+detener(
+    "El script no contempla espinores "
+    "ni acoplamiento espín-órbita."
+)
+prefix = texto_clave("prefix")
+outdir = texto_clave("outdir")
+
+directorio = Path(os.path.expandvars(outdir)).expanduser()
+if not (directorio / f"{prefix}.save").is_dir():
+    detener(f"No se encontró {directorio / (prefix + '.save')}")
+
+def poner(texto, bloque, clave, valor):
+    patron = rf"(&{bloque}\b)(.*?)(^\s*/)"
+    def cambiar(m):
+        cuerpo = m.group(2)
+        asignacion = rf"\b{clave}\s*=\s*[^,\n]+,?"
+        nueva = f"{clave} = {valor},"
+        if re.search(asignacion, cuerpo, re.I):
+            cuerpo = re.sub(asignacion, nueva, cuerpo, flags=re.I)
+        else:
+            cuerpo += f" {nueva}\n"
+        return m.group(1) + cuerpo + m.group(3)
+
+    nuevo, cantidad = re.subn(
+        patron, cambiar, texto,
+        flags=re.I | re.S | re.M
+    )
+    if cantidad != 1:
+        detener(f"No se pudo modificar &{bloque}.")
+    return nuevo
+
+entrada = poner(entrada, "CONTROL", "calculation", "'bands'")
+entrada = poner(entrada, "CONTROL", "restart_mode", "'from_scratch'")
+entrada = poner(entrada, "SYSTEM", "nbnd", "12")
+entrada = poner(entrada, "ELECTRONS", "startingpot", "'file'")
+entrada = poner(entrada, "ELECTRONS", "diago_full_acc", ".true.")
+
+recorrido = """K_POINTS crystal_b
+6
+0.500000 0.500000 0.500000 60
+0.000000 0.000000 0.000000 80
+0.500000 0.000000 0.500000 40
+0.500000 0.250000 0.750000 40
+0.375000 0.375000 0.750000 60
+
+
+
+
+                                    143
+0.000000   0.000000   0.000000   1
+"""
+
+patron_k = (
+    r"^\s*K_POINTS\s*[\{\(]?\s*automatic\s*[\}\)]?"
+    r"[^\n]*\n[ \t]*"
+    r"(?:\d+[ \t]+){5}\d+[^\n]*(?:\n|$)"
+)
+
+entrada, cantidad = re.subn(
+    patron_k, lambda m: recorrido, entrada,
+    flags=re.I | re.M
+)
+
+if cantidad != 1:
+    detener("No se encontró un único bloque K_POINTS automatic.")
+
+(carpeta / "si_bandas.in").write_text(entrada)
+
+# Las rutas relativas se interpretarán desde la carpeta de trabajo.
+posproceso = f"""&BANDS
+   prefix = '{prefix}',
+   outdir = '{outdir}',
+   filband = '{carpeta / "si_bandas.dat"}',
+   lsym = .false.,
+   no_overlap = .true.,
+/
+"""
+(carpeta / "si_bandas_pp.in").write_text(posproceso)
+print("Archivos de entrada preparados.")
+PY
+
+echo
+echo "Calculando bandas..."
+if ! pw.x -in "$RESULTADOS/si_bandas.in" \
+     > "$RESULTADOS/si_bandas.out" 2>&1; then
+     tail -n 30 "$RESULTADOS/si_bandas.out"
+     exit 1
+fi
+
+grep -q 'JOB DONE' "$RESULTADOS/si_bandas.out" || {
+    tail -n 30 "$RESULTADOS/si_bandas.out"
+    exit 1
+}
+
+echo "Cálculo de bandas finalizado."
+echo "Ejecutando posprocesamiento..."
+
+if ! bands.x -in "$RESULTADOS/si_bandas_pp.in" \
+    > "$RESULTADOS/si_bandas_pp.out" 2>&1; then
+    tail -n 30 "$RESULTADOS/si_bandas_pp.out"
+    exit 1
+fi
+
+grep -q 'JOB DONE' "$RESULTADOS/si_bandas_pp.out" || {
+    tail -n 30 "$RESULTADOS/si_bandas_pp.out"
+    exit 1
+}
+
+# Analizar las energías y generar las figuras.
+python3 - <<'PY'
+
+
+
+
+                                     144
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+carpeta = Path(os.environ["RESULTADOS"])
+contenido = (carpeta / "si_bandas.dat").read_text()
+
+cabecera, cuerpo = contenido.split("/", 1)
+nbnd = int(re.search(r"nbnd\s*=\s*(\d+)", cabecera).group(1))
+nks = int(re.search(r"nks\s*=\s*(\d+)", cabecera).group(1))
+
+valores = np.fromstring(
+    cuerpo.replace("D", "E").replace("d", "e"), sep=" "
+)
+
+if valores.size != nks * (nbnd + 3):
+    raise SystemExit("El formato de si_bandas.dat no es el esperado.")
+
+datos = valores.reshape(nks, nbnd + 3)
+k = datos[:, :3]
+energia = np.sort(datos[:, 3:], axis=1)
+
+# Cuatro bandas ocupadas para 8 electrones sin espín polarizado.
+valencia = energia[:, 3]
+conduccion = energia[:, 4]
+
+iv = int(np.argmax(valencia))
+ic = int(np.argmin(conduccion))
+idirecta = int(np.argmin(conduccion - valencia))
+
+ev = valencia[iv]
+ec = conduccion[ic]
+eg = ec - ev
+eg_directa = (conduccion - valencia)[idirecta]
+
+# Distancia acumulada en el recorrido.
+distancia = np.r_[0, np.cumsum(np.linalg.norm(np.diff(k, axis=0), axis=1))]
+
+indices = np.array([0, 60, 140, 180, 220, 280])
+etiquetas = ["L", r"$\Gamma$", "X", "W", "K", r"$\Gamma$"]
+
+if nks != 281:
+    raise SystemExit(
+        f"Se esperaban 281 puntos para este recorrido; se leyeron {nks}."
+    )
+
+if eg <= 0:
+    clasificacion = "Sin brecha positiva en el recorrido"
+elif eg_directa - eg > 0.001:
+    clasificacion = "Indirecta en el recorrido muestreado"
+else:
+    clasificacion = "Compatible con directa dentro de 1 meV"
+
+def posicion(i):
+    if i in indices:
+        return ["L", "Gamma", "X", "W", "K", "Gamma"][
+
+
+
+
+                                    145
+            int(np.where(indices == i)[0][0])
+        ]
+    tramo = int(np.searchsorted(indices, i) - 1)
+    nombres = ["L", "Gamma", "X", "W", "K", "Gamma"]
+    return f"entre {nombres[tramo]} y {nombres[tramo + 1]}"
+
+resumen = f"""ANALISIS DE BANDAS DEL SILICIO
+
+Puntos k: {nks}
+Bandas: {nbnd}
+
+VBM: {ev:.6f} eV
+Posicion del VBM: {posicion(iv)}
+k del VBM, coordenadas cartesianas del archivo bands.x: {k[iv]}
+
+CBM: {ec:.6f} eV
+Posicion del CBM: {posicion(ic)}
+k del CBM, coordenadas cartesianas del archivo bands.x: {k[ic]}
+
+Brecha fundamental muestreada: {eg:.6f} eV
+Menor brecha directa muestreada: {eg_directa:.6f} eV
+Posicion de la menor brecha directa: {posicion(idirecta)}
+
+Clasificacion: {clasificacion}
+
+Las energias de las figuras se referencian al VBM.
+Los extremos corresponden solo al recorrido calculado.
+Se requiere refinamiento para establecer la precision de la brecha.
+El resultado es una brecha de Kohn-Sham del modelo utilizado.
+"""
+
+(carpeta / "resumen_brecha.txt").write_text(resumen)
+print()
+print(resumen)
+
+np.savetxt(
+    carpeta / "bordes_bandas.dat",
+    np.column_stack((distancia, valencia-ev, conduccion-ev)),
+    header="distancia_recorrido VBM_k_eV CBM_k_eV"
+)
+
+plt.rcParams.update({"font.size": 12})
+
+for nombre, limites in [
+    ("bandas_silicio", (-13, 8)),
+    ("brecha_silicio", (-1.5, max(2.0, eg + 1)))
+]:
+    fig, ax = plt.subplots(figsize=(10, 6), layout="constrained")
+
+    for banda in range(nbnd):
+        color = "#193c5a" if banda < 4 else "#b46a24"
+        ax.plot(distancia, energia[:, banda]-ev, color=color, lw=1.3)
+
+    for indice in indices:
+        ax.axvline(distancia[indice], color="0.80", lw=0.8)
+
+    ax.axhline(0, color="0.35", ls="--", lw=0.8)
+    ax.scatter(
+        [distancia[iv], distancia[ic]], [0, eg],
+        color=["#14804a", "#bb3030"], s=45, zorder=5
+    )
+
+
+
+
+                                    146
+    ax.set_xticks(distancia[indices], etiquetas)
+    ax.set_xlim(distancia[0], distancia[-1])
+    ax.set_ylim(*limites)
+    ax.set_ylabel(r"$E-E_{\mathrm{VBM}}$ (eV)")
+    ax.set_xlabel("Recorrido en el espacio recíproco")
+    ax.set_title("Silicio: estructura de bandas electrónicas")
+    ax.text(
+        0.98, 0.97, f"Brecha muestreada: {eg:.3f} eV",
+        transform=ax.transAxes, ha="right", va="top",
+        bbox=dict(facecolor="white", edgecolor="0.8", alpha=0.95)
+    )
+    ax.spines[["top", "right"]].set_visible(False)
+
+    fig.savefig(carpeta / f"{nombre}.png", dpi=400)
+    fig.savefig(carpeta / f"{nombre}.pdf")
+    plt.close(fig)
+
+print("Gráficas generadas en:", carpeta)
+PY
+
+echo
+echo "Proceso finalizado."
+echo "Resultados disponibles en: $RESULTADOS"
+
+
+
+
+                                    147
+
